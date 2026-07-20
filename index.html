@@ -66,6 +66,53 @@
   .photo-modal img{max-width:100%;border-radius:6px;display:block;margin:0 auto;}
   .photo-modal .meta{font-size:12.5px;color:var(--grey);margin-top:8px;}
   .gate-note{font-size:10.5px;color:var(--accent);margin-top:2px;}
+  .sync-warn{color:var(--accent);font-weight:600;}
+  .sync-ok{color:var(--green);}
+
+  /* ---------- Mobile layout ---------- */
+  @media (max-width: 780px){
+    .container{padding:10px 10px 60px;}
+    header{padding:14px 14px;}
+    header h1{font-size:16px;}
+    header p{font-size:11.5px;}
+    .card{padding:12px;}
+    .identity-row{flex-direction:column;align-items:stretch;}
+    .identity-row .field{width:100%;}
+    input[type=text]{min-width:0;width:100%;font-size:15px;padding:10px;}
+    select{width:100%;font-size:15px;padding:10px;}
+    .toolbar{flex-direction:column;align-items:stretch;}
+    .toolbar .btn-row{flex-direction:column;align-items:stretch;}
+    .toolbar .btn-row .field{width:100%;}
+    .btn, .btn.secondary, .btn.accent{width:100%;padding:12px;font-size:14px;}
+    .summary{gap:8px;}
+    .stat{min-width:calc(50% - 8px);}
+
+    /* Turn the table into a stacked card list */
+    .tablewrap{max-height:none;border:none;overflow:visible;}
+    table{border:none;}
+    thead{display:none;}
+    tbody, tr, td{display:block;width:100%;}
+    tr[data-sr]{
+      background:#fff;border:1px solid var(--border);border-radius:10px;
+      padding:10px 12px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.06);
+    }
+    tr:nth-child(even){background:#fff;}
+    td{border-bottom:1px solid #f0f1f4;padding:8px 0;}
+    td:last-child{border-bottom:none;}
+    td::before{
+      content:attr(data-label);
+      display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;
+      letter-spacing:.04em;color:var(--grey);margin-bottom:4px;
+    }
+    td[data-label="Sr"]{display:inline-block;width:auto;border-bottom:none;padding:0;}
+    td[data-label="Sr"]::before{content:"Site #";display:inline;margin-right:4px;}
+    td[data-label="City"]{display:inline-block;width:auto;border-bottom:none;padding:0 0 0 8px;}
+    td[data-label="City"]::before{display:none;}
+    textarea.remark{width:100%;font-size:14px;min-height:54px;}
+    select.decision{width:100%;font-size:14px;padding:9px;}
+    .photo-btn{width:100%;padding:10px;font-size:13px;}
+    .cost{text-align:left;font-size:15px;}
+  }
 </style>
 </head>
 <body>
@@ -196,9 +243,12 @@ const BACKEND_URL = 'https://script.google.com/macros/s/AKfycbwaKMNJ8Ad8SJMheDrT
 const BACKEND_CONFIGURED = BACKEND_URL.indexOf('REPLACE_WITH') === -1 && BACKEND_URL.length > 10;
 let lastSyncedAt = null;
 
-function setSyncStatus(text){
+function setSyncStatus(text, level){
   const el = document.getElementById('syncStatus');
-  if(el) el.textContent = text;
+  if(!el) return;
+  el.textContent = text;
+  el.classList.remove('muted','sync-warn','sync-ok');
+  el.classList.add(level === 'warn' ? 'sync-warn' : (level === 'ok' ? 'sync-ok' : 'muted'));
 }
 
 async function pushEntryToServer(sr, entry, site){
@@ -209,9 +259,9 @@ async function pushEntryToServer(sr, entry, site){
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids CORS preflight against Apps Script
       body: JSON.stringify({ entries: [{ sr, location: site.location, city: site.city, role: entry.role, name: entry.name, decision: entry.decision, remark: entry.remark, ts: entry.ts }] })
     });
-    setSyncStatus('Saved to shared sheet just now.');
+    setSyncStatus('Saved to shared sheet just now.', 'ok');
   }catch(e){
-    setSyncStatus('Could not reach the shared sheet (offline?) — saved locally, will retry on next Sync Now.');
+    setSyncStatus('⚠ Could not reach the shared sheet from this network — saved locally only. Click Save Progress and send the file to Aravind so your feedback isn\'t lost.', 'warn');
   }
 }
 
@@ -235,7 +285,7 @@ function mergeServerResponses(list){
 
 async function syncFromServer(manual){
   if(!BACKEND_CONFIGURED){
-    setSyncStatus('No shared sheet connected yet — working locally only. Use Save Progress to hand off your file.');
+    setSyncStatus('No shared sheet connected yet — working locally only. Use Save Progress to hand off your file.', 'warn');
     return;
   }
   setSyncStatus('Syncing…');
@@ -252,7 +302,7 @@ async function syncFromServer(manual){
       setSyncStatus('Shared sheet returned no data yet.');
     }
   }catch(e){
-    setSyncStatus(manual ? 'Sync failed — check your connection and try again.' : 'Working offline (shared sheet unreachable). Your entries are saved locally.');
+    setSyncStatus((manual ? '⚠ Sync failed — ' : '⚠ ') + 'This network can\'t reach the shared sheet (some office networks block it). Your entries save locally — click Save Progress before closing and send the file to Aravind.', 'warn');
   }
 }
 
@@ -355,19 +405,19 @@ function renderTable(){
     const rmEnabled = cm && cm.decision === 'Select' && viewed;
     return `
     <tr data-sr="${s.sr}">
-      <td>${s.sr}</td>
-      <td><span class="badge-city">${s.city}</span></td>
-      <td><div class="locname">${s.location}</div><div class="muted">${s.vehicle} · ${s.startDate}–${s.endDate}</div></td>
-      <td>
+      <td data-label="Sr">${s.sr}</td>
+      <td data-label="City"><span class="badge-city">${s.city}</span></td>
+      <td data-label="Location"><div class="locname">${s.location}</div><div class="muted">${s.vehicle} · ${s.startDate}–${s.endDate}</div></td>
+      <td data-label="Photo">
         ${photo
           ? `<button class="photo-btn ${state.viewed[s.sr]?'viewed':''}" onclick="viewPhoto(${s.sr})">📷 ${state.viewed[s.sr]?'Viewed ✓':'View Photo'}</button>`
           : `<span class="muted">No photo available</span>`}
       </td>
-      <td>${s.mediaType}</td>
-      <td>${s.size}</td>
-      <td class="cost">₹${fmtMoney(s.totalCost)}</td>
-      <td><textarea class="remark" data-role="CM" placeholder="Cluster manager remark..." ${cmEnabled?'':'disabled'}>${cm?cm.remark:''}</textarea></td>
-      <td>
+      <td data-label="Media">${s.mediaType}</td>
+      <td data-label="Size">${s.size}</td>
+      <td data-label="Total Cost" class="cost">₹${fmtMoney(s.totalCost)}</td>
+      <td data-label="CM Remark"><textarea class="remark" data-role="CM" placeholder="Cluster manager remark..." ${cmEnabled?'':'disabled'}>${cm?cm.remark:''}</textarea></td>
+      <td data-label="CM Decision">
         <select class="decision" data-role="CM" ${cmEnabled?'':'disabled'} title="${cmEnabled?'':'View the site photo first'}">
           <option value="">-- Select --</option>
           <option value="Select" ${cm&&cm.decision==='Select'?'selected':''}>Select</option>
@@ -375,18 +425,18 @@ function renderTable(){
         </select>
         ${cmEnabled?'':'<div class="gate-note">View photo to unlock</div>'}
       </td>
-      <td>${cm?`<div class="name-tag">${cm.name}<br>${new Date(cm.ts).toLocaleDateString('en-IN')}</div>`:'<span class="muted">—</span>'}</td>
-      <td><textarea class="remark" data-role="RM" placeholder="${rmEnabled?'Regional manager remark...':(cm&&cm.decision==='Select'?'View photo to unlock':'Awaiting CM Select')}" ${rmEnabled?'':'disabled'}>${rm?rm.remark:''}</textarea></td>
-      <td>
+      <td data-label="CM By">${cm?`<div class="name-tag">${cm.name}<br>${new Date(cm.ts).toLocaleDateString('en-IN')}</div>`:'<span class="muted">—</span>'}</td>
+      <td data-label="RM Remark"><textarea class="remark" data-role="RM" placeholder="${rmEnabled?'Regional manager remark...':(cm&&cm.decision==='Select'?'View photo to unlock':'Awaiting CM Select')}" ${rmEnabled?'':'disabled'}>${rm?rm.remark:''}</textarea></td>
+      <td data-label="RM Decision">
         <select class="decision" data-role="RM" ${rmEnabled?'':'disabled'}>
           <option value="">-- Select --</option>
           <option value="Approve" ${rm&&rm.decision==='Approve'?'selected':''}>Approve</option>
           <option value="Reject" ${rm&&rm.decision==='Reject'?'selected':''}>Reject</option>
         </select>
       </td>
-      <td>${rm?`<div class="name-tag">${rm.name}<br>${new Date(rm.ts).toLocaleDateString('en-IN')}</div>`:'<span class="muted">—</span>'}</td>
-      <td><span class="pill ${fs.cls}">${fs.label}</span></td>
-      <td><button class="history-btn" onclick="showHistory(${s.sr})">view</button></td>
+      <td data-label="RM By">${rm?`<div class="name-tag">${rm.name}<br>${new Date(rm.ts).toLocaleDateString('en-IN')}</div>`:'<span class="muted">—</span>'}</td>
+      <td data-label="Final Status"><span class="pill ${fs.cls}">${fs.label}</span></td>
+      <td data-label="History"><button class="history-btn" onclick="showHistory(${s.sr})">view</button></td>
     </tr>`;
   }).join('');
 }
